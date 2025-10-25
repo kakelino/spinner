@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="fi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Image Spinner – Rengaspeli</title>
+<style>
+  body {
+    font-family: system-ui, sans-serif;
+    background: #f5f7fa;
+    margin: 0;
+    padding: 20px;
+    text-align: center;
+  }
+  h1 { margin-bottom: 10px; }
+  canvas {
+    cursor: grab;
+    border-radius: 50%;
+    display: block;
+    margin: 20px auto;
+    background: #ddd;
+  }
+  .controls {
+    margin-bottom: 20px;
+  }
+  button, select, input[type="file"] {
+    margin: 5px;
+    padding: 8px 14px;
+    font-size: 15px;
+  }
+  #status {
+    margin-top: 10px;
+    font-weight: bold;
+    color: green;
+  }
+</style>
+</head>
+<body>
+  <h1>🌀 Image Spinner – Rengaspeli</h1>
+  <div class="controls">
+    <label>Lataa kuva: </label>
+    <input type="file" id="fileInput" accept="image/*">
+    <label>Renkaita: </label>
+    <select id="ringCount">
+      <option value="4">4</option>
+      <option value="5">5</option>
+      <option value="6" selected>6</option>
+      <option value="7">7</option>
+      <option value="8">8</option>
+    </select>
+    <button id="shuffleBtn">Sekoita</button>
+  </div>
+
+  <canvas id="gameCanvas" width="500" height="500"></canvas>
+  <div id="status"></div>
+
+<script>
+const canvas = document.getElementById("gameCanvas");
+const ctx = canvas.getContext("2d");
+const fileInput = document.getElementById("fileInput");
+const ringCountSelect = document.getElementById("ringCount");
+const shuffleBtn = document.getElementById("shuffleBtn");
+const statusDiv = document.getElementById("status");
+
+let img = null;
+let rings = [];
+let draggingRing = null;
+let lastAngle = 0;
+const SNAP = 5; // astetta
+const CANVAS_SIZE = 500;
+
+// Kuva lataus
+fileInput.addEventListener("change", e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = ev => {
+    img = new Image();
+    img.onload = () => initGame();
+    img.src = ev.target.result;
+  };
+  reader.readAsDataURL(file);
+});
+
+// Asetukset
+ringCountSelect.addEventListener("change", () => {
+  if (img) initGame();
+});
+shuffleBtn.addEventListener("click", shuffleRings);
+
+// Hiiritapahtumat
+canvas.addEventListener("mousedown", e => {
+  if (!rings.length) return;
+  const rect = canvas.getBoundingClientRect();
+  const x = e.clientX - rect.left - CANVAS_SIZE / 2;
+  const y = e.clientY - rect.top - CANVAS_SIZE / 2;
+  const dist = Math.sqrt(x*x + y*y);
+  draggingRing = findRingAtDistance(dist);
+  if (draggingRing) {
+    canvas.style.cursor = "grabbing";
+    lastAngle = Math.atan2(y, x);
+  }
+});
+canvas.addEventListener("mousemove", e => {
+  if (!draggingRing) return;
+  const rect = canvas.getBoundingClientRect();
+  const x = e.clientX - rect.left - CANVAS_SIZE / 2;
+  const y = e.clientY - rect.top - CANVAS_SIZE / 2;
+  const angle = Math.atan2(y, x);
+  const delta = ((angle - lastAngle) * 180 / Math.PI);
+  draggingRing.rotation += delta;
+  lastAngle = angle;
+  drawRings();
+});
+canvas.addEventListener("mouseup", () => {
+  if (draggingRing) {
+    draggingRing.rotation = snapAngle(draggingRing.rotation);
+    canvas.style.cursor = "grab";
+    draggingRing = null;
+    drawRings();
+    checkWin();
+  }
+});
+canvas.addEventListener("mouseleave", () => {
+  draggingRing = null;
+  canvas.style.cursor = "grab";
+});
+
+function findRingAtDistance(d) {
+  for (let ring of rings) {
+    if (d >= ring.inner && d <= ring.outer) return ring;
+  }
+  return null;
+}
+
+function snapAngle(angle) {
+  angle = ((angle % 360) + 360) % 360;
+  return Math.round(angle / SNAP) * SNAP % 360;
+}
+
+function shuffleRings() {
+  rings.forEach(r => r.rotation = Math.floor(Math.random() * 360));
+  drawRings();
+  statusDiv.textContent = "";
+}
+
+// Kuvan jako ja renkaiden luonti
+function initGame() {
+  const ringCount = parseInt(ringCountSelect.value);
+  const radiusStep = (CANVAS_SIZE / 2) / ringCount;
+  rings = [];
+  for (let i = 0; i < ringCount; i++) {
+    rings.push({
+      inner: i * radiusStep,
+      outer: (i + 1) * radiusStep,
+      rotation: Math.floor(Math.random() * 360)
+    });
+  }
+  drawRings();
+  statusDiv.textContent = "";
+}
+
+// Piirrä kaikki renkaat
+function drawRings() {
+  ctx.clearRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
+  if (!img) return;
+
+  for (let i = rings.length - 1; i >= 0; i--) {
+    const r = rings[i];
+    ctx.save();
+    ctx.translate(CANVAS_SIZE / 2, CANVAS_SIZE / 2);
+    ctx.rotate((r.rotation * Math.PI) / 180);
+    const tempCanvas = document.createElement("canvas");
+    tempCanvas.width = CANVAS_SIZE;
+    tempCanvas.height = CANVAS_SIZE;
+    const tctx = tempCanvas.getContext("2d");
+    tctx.save();
+    tctx.beginPath();
+    tctx.arc(CANVAS_SIZE / 2, CANVAS_SIZE / 2, r.outer, 0, Math.PI * 2);
+    tctx.arc(CANVAS_SIZE / 2, CANVAS_SIZE / 2, r.inner, 0, Math.PI * 2, true);
+    tctx.clip("evenodd");
+    // Piirrä kuva keskitettynä
+    const size = Math.min(img.width, img.height);
+    const sx = (img.width - size) / 2;
+    const sy = (img.height - size) / 2;
+    tctx.drawImage(img, sx, sy, size, size, 0, 0, CANVAS_SIZE, CANVAS_SIZE);
+    tctx.restore();
+    ctx.drawImage(tempCanvas, -CANVAS_SIZE / 2, -CANVAS_SIZE / 2);
+    ctx.restore();
+  }
+}
+
+function checkWin() {
+  const allZero = rings.every(r => Math.round(r.rotation % 360) === 0);
+  if (allZero) {
+    statusDiv.textContent = "✅ Onnistuit!";
+  }
+}
+</script>
+</body>
+</html>
